@@ -227,16 +227,33 @@ body.tvmode .ssh{font-size:34px} body.tvmode .sface{width:84px;height:84px}
 .hero:hover .harrow{opacity:1}
 body.tvmode .harrow{display:none}
 body.tvmode .page-browse .hdots{bottom:24%}
-/* TV: banner stays put and follows the remote; rows slide up underneath */
-body.tvmode .page-browse .hero{position:fixed;top:0;left:0;right:0;height:64vh;min-height:0;max-height:none;z-index:4;-webkit-mask-image:linear-gradient(#000 74%,transparent);mask-image:linear-gradient(#000 74%,transparent)}
-body.tvmode .page-browse .hero .info{bottom:20%;width:min(46%,620px)}
-body.tvmode .page-browse .hero .hlogo{max-height:13vh}
+/* TV: banner only at the top; the row you're in grows, the highlighted card widens and its details show underneath */
+body.tvmode{--ah:36vh}
+body.tvmode .page-browse .hero{height:82vh;min-height:0;max-height:none;transition:opacity .35s}
+body.tvmode.inrows .page-browse .hero{opacity:0;pointer-events:none}
+body.tvmode .row.above{opacity:0}
+body.tvmode .page-browse .hero .info{bottom:24%;width:min(46%,620px)}
+body.tvmode .page-browse .hero .hlogo{max-height:15vh}
 body.tvmode .page-browse .hero .hov{-webkit-line-clamp:3;font-size:clamp(13px,1.15vw,19px)}
 body.tvmode .page-browse .hero .meta{margin:0 0 .8vw;font-size:clamp(12px,1vw,16px)}
 body.tvmode .page-browse .hero .hbtns .btn{font-size:clamp(12px,1vw,17px)}
-body.tvmode .page-browse .rows{margin-top:0;padding-top:58vh;padding-bottom:40vh}
-body.tvmode .page-browse .rows.nohero{padding-top:110px}
+body.tvmode .page-browse .rows{margin-top:-14vh;padding-bottom:60vh}
+body.tvmode .page-browse .rows.nohero{margin-top:0;padding-top:110px}
 body.tvmode .page-browse .subhdr{position:fixed;z-index:6}
+body.tvmode .row{transition:opacity .25s}
+body.tvmode .card .pimg{display:none}
+body.tvmode .row.act:not(.top10) .card{flex:0 0 calc(var(--ah)*2/3);height:var(--ah);aspect-ratio:auto;transition:flex-basis .22s ease,box-shadow .2s;transform:none!important;border-radius:6px}
+body.tvmode .row.act:not(.top10) .card:focus{flex-basis:calc(var(--ah)*16/9)}
+body.tvmode .row.act:not(.top10) .card.hasp:not(:focus) .pimg{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+body.tvmode .row.act:not(.top10) .card.hasp:not(:focus) > img:not(.pimg),body.tvmode .row.act:not(.top10) .card.hasp:not(:focus) .ttl{display:none}
+body.tvmode .row.act:not(.top10) .card:focus > img{object-position:center}
+body.tvmode .row.act:not(.top10) .card:focus .ttl{font-size:26px;padding:60px 22px 18px}
+body.tvmode .row.act h2{font-size:30px}
+body.tvmode .rinfo{display:none;margin:.4vw var(--pad) 0;max-width:min(60vw,1100px)}
+body.tvmode .row.act .rinfo{display:block}
+body.tvmode .rinfo .meta{font-size:21px;margin:0 0 8px}
+body.tvmode .rinfo .rsub{font-size:22px;font-weight:600;margin-bottom:4px}
+body.tvmode .rinfo p{margin:0;font-size:21px;line-height:1.4;color:#ddd;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 body.tvmode .hdr.solid{background:linear-gradient(180deg,rgba(0,0,0,.8) 10%,transparent)}
 .hep{font-weight:700;font-size:clamp(14px,1.3vw,22px);margin:0 0 .6vw;text-shadow:1px 1px 4px rgba(0,0,0,.7)}
 .hero .info.swap{animation:hswap .45s ease}
@@ -438,7 +455,7 @@ body.auth-on .auth-box{background:rgba(0,0,0,.72);backdrop-filter:blur(6px)}
 <div id="app"></div>
 <script>
 'use strict';
-const CLIENT = 'Bighorn', VERSION = '2.4.0';
+const CLIENT = 'Bighorn', VERSION = '2.5.0';
 const UPDATE_REPO = 'atemple-alt/Bighorn';
 const IN_APP = /BighornApp/.test(navigator.userAgent);
 // A TV (remote control only). Inside the Android app, Android says so directly; elsewhere, guess from
@@ -576,6 +593,7 @@ const backdrop = (it, w = 1920) => it.BackdropImageTags?.length ? img(it.Id, 'Ba
   : it.ParentBackdropItemId ? img(it.ParentBackdropItemId, 'Backdrop', w, it.ParentBackdropImageTags?.[0], 0) : landscape(it, w)[0];
 const logo = (it, w = 600) => it.ImageTags?.Logo ? img(it.Id, 'Logo', w, it.ImageTags.Logo) : it.ParentLogoItemId ? img(it.ParentLogoItemId, 'Logo', w, it.ParentLogoImageTag) : null;
 const poster = (it, w = 300) => it.ImageTags?.Primary ? img(it.Id, 'Primary', w, it.ImageTags.Primary) : null;
+const tvPoster = it => it.Type === 'Episode' ? (it.SeriesPrimaryImageTag && it.SeriesId ? img(it.SeriesId, 'Primary', 400, it.SeriesPrimaryImageTag) : null) : poster(it, 400);
 const avatarUrl = u => S.demo || !u?.PrimaryImageTag ? null : `${S.server}/Users/${u.Id}/Images/Primary?tag=${u.PrimaryImageTag}&maxWidth=240`;
 const hue = s => [...String(s)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
 
@@ -1201,17 +1219,23 @@ const carouselStep = (hero, d, auto = false) => carouselGo(hero, hero._idx + d, 
 
 // TV: when the remote lands on a card, show that title in the banner (after a short pause, so fast scrolling stays smooth)
 let heroTimer;
+// TV: the row holding the highlighted card becomes the "active" row (bigger, with details underneath)
 addEventListener('focusin', e => {
   if (!TV_MODE) return;
-  const hero = $('.page-browse .hero');
-  if (hero?._list && e.target.closest?.('.hero') && hero._item !== hero._list[hero._idx]) {
-    const btn = e.target.classList.contains('more') ? '.btn.more' : '.btn.play';
-    showInHero(hero, hero._list[hero._idx]); $(btn, hero)?.focus({ preventScroll: true }); return;
-  }
-  const c = e.target.closest?.('.row .card');
-  if (!c || !c._it || !hero) return;
-  clearTimeout(heroTimer);
-  heroTimer = setTimeout(() => { if (document.activeElement === c) showInHero(hero, c._it); }, 280);
+  const c = e.target.closest?.('.page-browse .row .card');
+  const row = e.target.closest?.('.page-browse .row');
+  $$('.page-browse .row.act').forEach(r => { if (r !== row) r.classList.remove('act'); });
+  document.body.classList.toggle('inrows', !!row);
+  // rows above the active one fade out so nothing peeks under the menu
+  let above = !!row;
+  $$('.page-browse .row').forEach(r => { if (r === row) above = false; r.classList.toggle('above', above); });
+  if (!c || !c._it) return;
+  row.classList.add('act');
+  let info = $('.rinfo', row);
+  if (!info) { info = h('<div class="rinfo"></div>'); row.append(info); }
+  const it = c._it;
+  const sub = it.Type === 'Episode' ? `<div class="rsub">${esc(it.SeriesName || '')}${it.IndexNumber != null ? ` · S${it.ParentIndexNumber}:E${it.IndexNumber}` : ''} · ${esc(it.Name)}</div>` : `<div class="rsub">${esc(it.Name)}</div>`;
+  info.innerHTML = `${sub}${metaLine(it)}${it.Overview ? `<p>${esc(it.Overview)}</p>` : ''}`;
 });
 
 function addRow(host, title, promise, opts = {}) {
@@ -1239,11 +1263,13 @@ function card(it) {
   const [src, titled] = landscape(it, 480, it.Type === 'Episode');
   const [t, sub] = cardTitle(it);
   const pct = it.UserData?.PlayedPercentage;
-  const el = h(`<div class="card${pct ? ' has-prog' : ''}" tabindex="0" role="button" aria-label="${esc(t)}">
-    ${src ? `<img loading="lazy" src="${src}" alt="">` : ''}
+  const pst = TV_MODE ? tvPoster(it) : null;
+  const el = h(`<div class="card${pct ? ' has-prog' : ''}${pst ? ' hasp' : ''}" tabindex="0" role="button" aria-label="${esc(t)}">
+    ${src ? `<img loading="lazy" src="${src}" alt="">` : ''}${pst ? `<img class="pimg" loading="lazy" src="${pst}" alt="">` : ''}
     ${!titled || sub || !src ? `<div class="ttl">${titled && src ? '' : esc(t)}${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</div>` : ''}
     ${pct ? `<div class="prog"><i style="width:${Math.min(100, pct)}%"></i></div>` : ''}</div>`);
   const im = $('img', el);
+  const pi = $('.pimg', el); if (pi) pi.onerror = () => { pi.remove(); el.classList.remove('hasp'); };
   if (im) im.onerror = () => { im.remove(); if (!$('.ttl', el)) el.append(h(`<div class="ttl">${esc(t)}</div>`)); else if (titled) $('.ttl', el).prepend(t); };
   el.onclick = () => openDetails(it);
   el._it = it;
@@ -1815,12 +1841,16 @@ function focusEl(el) {
   el.focus({ preventScroll: true });
   const row = el.closest('.row');
   if (el.closest('.hero') || el.closest('.hdr')) { if (!$('.modal-ov')) scrollTo({ top: 0, behavior: 'smooth' }); }
-  else if (TV_MODE && row && !$('.modal-ov') && $('.page-browse .hero')) {
-    // keep the row in a fixed spot under the banner; scroll the row itself sideways
-    const top = row.getBoundingClientRect().top + scrollY - innerHeight * 0.56;
+  else if (TV_MODE && row && !$('.modal-ov') && el.closest('.page-browse')) {
+    // the active row sits just under the menu; the highlighted card sits at the left edge
+    const top = row.getBoundingClientRect().top + scrollY - (innerHeight * 0.11);
     scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
     const tr = el.closest('.track');
-    if (tr) {
+    if (tr && !row.classList.contains('top10')) {
+      const idx = [...tr.children].indexOf(el);
+      const gap = parseFloat(getComputedStyle(tr).columnGap) || 0;
+      tr.scrollTo({ left: Math.max(0, idx * (innerHeight * 0.36 * 2 / 3 + gap)), behavior: 'smooth' });
+    } else if (tr) {
       const r = el.getBoundingClientRect(), tb = tr.getBoundingClientRect(), pad = innerWidth * 0.04;
       if (r.left < tb.left + pad) tr.scrollBy({ left: r.left - tb.left - pad, behavior: 'smooth' });
       else if (r.right > tb.right - pad) tr.scrollBy({ left: r.right - tb.right + pad, behavior: 'smooth' });
@@ -1831,6 +1861,12 @@ function focusEl(el) {
 function moveFocus(dir) {
   const list = navCandidates(); if (!list.length) return;
   const cur = document.activeElement;
+  // TV: Up from the first row always goes to the banner's Play button
+  if (TV_MODE && dir === 'up' && !$('.modal-ov') && cur?.closest?.('.page-browse .row')) {
+    const first = $$('.page-browse .row').find(r => $('.card:not(.skel)', r));
+    const play = $('.page-browse .hero .btn.play');
+    if (play && cur.closest('.row') === first) return focusEl(play);
+  }
   if (!cur || cur === document.body || !list.includes(cur)) {
     const first = $('.modal-ov .btn.play') || (!$('.modal-ov') && $('.hero .btn.play')) || list.find(e => e.matches('.card,.tile,.btn-main,input')) || list[0];
     return first && focusEl(first);
