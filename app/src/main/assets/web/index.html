@@ -455,7 +455,7 @@ body.auth-on .auth-box{background:rgba(0,0,0,.72);backdrop-filter:blur(6px)}
 <div id="app"></div>
 <script>
 'use strict';
-const CLIENT = 'Bighorn', VERSION = '2.5.0';
+const CLIENT = 'Bighorn', VERSION = '2.5.1';
 const UPDATE_REPO = 'atemple-alt/Bighorn';
 const IN_APP = /BighornApp/.test(navigator.userAgent);
 // A TV (remote control only). Inside the Android app, Android says so directly; elsewhere, guess from
@@ -2151,7 +2151,8 @@ function introLayers() {
     }
     return d + `L${W + 20} ${H}Z`;
   };
-  const mtn = ridge(800, 9, 16, [[800, 170, 46], [700, 95, 70], [905, 105, 75], [560, 55, 150], [1060, 60, 140], [300, 30, 200], [1350, 35, 190]]);
+  // skyline traced from a photo of the real Bighorn Mountains (Cloud Peak Wilderness range)
+  const mtn = 'M-20 900L-20 673L-12 671L-4 670L4 666L12 663L20 663L28 667L36 668L44 667L52 660L60 654L68 658L76 657L84 656L92 657L100 655L108 654L116 655L124 654L132 656L140 653L148 645L156 637L164 644L172 651L180 652L188 649L196 648L204 645L212 645L220 645L228 643L236 642L244 642L252 636L260 640L268 645L276 645L284 642L292 637L300 635L308 636L316 638L324 638L332 638L340 639L348 645L356 644L364 642L372 644L380 647L388 645L396 642L404 642L412 645L420 644L428 645L436 652L444 654L452 656L460 660L468 666L476 670L484 677L492 684L500 689L508 694L516 698L524 699L532 700L540 703L548 702L556 698L564 696L572 699L580 703L588 706L596 709L604 697L612 694L620 696L628 699L636 706L644 701L652 689L660 689L668 689L676 687L684 686L692 684L700 682L708 677L716 671L724 664L732 658L740 650L748 644L756 640L764 638L772 634L780 628L788 626L796 623L804 622L812 622L820 624L828 628L836 632L844 635L852 639L860 644L868 647L876 651L884 658L892 672L900 676L908 676L916 682L924 687L932 695L940 699L948 703L956 708L964 709L972 714L980 717L988 724L996 723L1004 719L1012 713L1020 709L1028 703L1036 703L1044 700L1052 698L1060 692L1068 686L1076 679L1084 671L1092 666L1100 660L1108 655L1116 647L1124 644L1132 643L1140 645L1148 649L1156 645L1164 642L1172 638L1180 640L1188 642L1196 644L1204 649L1212 654L1220 655L1228 657L1236 659L1244 661L1252 667L1260 671L1268 674L1276 677L1284 684L1292 689L1300 697L1308 702L1316 712L1324 714L1332 716L1340 719L1348 722L1356 729L1364 734L1372 734L1380 737L1388 746L1396 746L1404 749L1412 753L1420 753L1428 757L1436 760L1444 760L1452 760L1460 760L1468 760L1476 757L1484 757L1492 752L1500 749L1508 746L1516 738L1524 734L1532 729L1540 724L1548 720L1556 720L1564 723L1572 727L1580 733L1588 731L1596 730L1604 736L1612 738L1620 746L1620 900Z';
   const hills = ridge(850, 22, 6, [[350, 55, 230], [1250, 65, 220]]);
   let stars = '';
   for (let i = 0; i < 160; i++) stars += `<circle cx="${(r() * W).toFixed(0)}" cy="${(r() * 520).toFixed(0)}" r="${(r() * 1.4 + .3).toFixed(2)}" opacity="${(r() * .7 + .2).toFixed(2)}"/>`;
@@ -2161,7 +2162,7 @@ function introLayers() {
     sky: wrap(`<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#03050c"/><stop offset=".55" stop-color="#120f26"/><stop offset=".85" stop-color="#2a1d3c"/></linearGradient></defs>
       <rect width="${W}" height="${H}" fill="url(#s)"/><g fill="#fff">${stars}</g>
       <circle cx="1240" cy="190" r="34" fill="#f1ecf7"/><circle cx="1254" cy="181" r="32" fill="#070915"/>`),
-    mtn: wrap(`<defs><linearGradient id="m" gradientUnits="userSpaceOnUse" x1="0" y1="560" x2="0" y2="820"><stop offset="0" stop-color="#c9c2e6"/><stop offset=".16" stop-color="#6f6893"/><stop offset=".5" stop-color="#2b2846"/><stop offset="1" stop-color="#16152a"/></linearGradient></defs>
+    mtn: wrap(`<defs><linearGradient id="m" gradientUnits="userSpaceOnUse" x1="0" y1="612" x2="0" y2="830"><stop offset="0" stop-color="#c9c2e6"/><stop offset=".16" stop-color="#6f6893"/><stop offset=".5" stop-color="#2b2846"/><stop offset="1" stop-color="#16152a"/></linearGradient></defs>
       <path d="${mtn}" fill="url(#m)"/><path d="${hills}" fill="#0b0c19"/>`),
     b: wrap(`<defs><linearGradient id="b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c07ad6"/><stop offset=".5" stop-color="#7f7ee0"/><stop offset="1" stop-color="#18b4e8"/></linearGradient></defs>
       <path d="${B_PATH}" transform="${bT}" fill="url(#b)" stroke="#fff" stroke-opacity=".25" stroke-width="6"/>`),
