@@ -239,7 +239,8 @@ body.tvmode .page-browse .hero .meta{margin:0 0 .8vw;font-size:clamp(12px,1vw,16
 body.tvmode .page-browse .hero .hbtns .btn{font-size:clamp(12px,1vw,17px)}
 body.tvmode .page-browse .rows{margin-top:-14vh;padding-bottom:60vh}
 body.tvmode .page-browse .rows.nohero{margin-top:0;padding-top:110px}
-body.tvmode .page-browse .subhdr{position:fixed;z-index:6}
+body.tvmode .page-browse .subhdr{position:absolute;z-index:6;transition:opacity .3s}
+body.tvmode.inrows .page-browse .subhdr{opacity:0;pointer-events:none}
 body.tvmode .row{transition:opacity .25s}
 body.tvmode .card .pimg{display:none}
 body.tvmode .row.act:not(.top10) .card{flex:0 0 calc(var(--ah)*2/3);height:var(--ah);aspect-ratio:auto;transition:flex-basis .22s ease,box-shadow .2s;transform:none!important;border-radius:6px}
@@ -455,7 +456,7 @@ body.auth-on .auth-box{background:rgba(0,0,0,.72);backdrop-filter:blur(6px)}
 <div id="app"></div>
 <script>
 'use strict';
-const CLIENT = 'Bighorn', VERSION = '2.5.1';
+const CLIENT = 'Bighorn', VERSION = '2.5.2';
 const UPDATE_REPO = 'atemple-alt/Bighorn';
 const IN_APP = /BighornApp/.test(navigator.userAgent);
 // A TV (remote control only). Inside the Android app, Android says so directly; elsewhere, guess from
@@ -1230,6 +1231,7 @@ addEventListener('focusin', e => {
   let above = !!row;
   $$('.page-browse .row').forEach(r => { if (r === row) above = false; r.classList.toggle('above', above); });
   if (!c || !c._it) return;
+  row._last = c;
   row.classList.add('act');
   let info = $('.rinfo', row);
   if (!info) { info = h('<div class="rinfo"></div>'); row.append(info); }
@@ -1833,6 +1835,8 @@ function navRoot() { return $('.player') || $('.modal-ov') || document.body; }
 function navCandidates() {
   return $$(FOCUSABLE, navRoot()).filter(el => {
     if (el.tabIndex < 0) return false;
+    // TV: row titles aren't stops; Up/Down go straight from row to row like Netflix
+    if (TV_MODE && el.classList.contains('rowlink')) return false;
     const r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
   });
@@ -1861,11 +1865,19 @@ function focusEl(el) {
 function moveFocus(dir) {
   const list = navCandidates(); if (!list.length) return;
   const cur = document.activeElement;
-  // TV: Up from the first row always goes to the banner's Play button
-  if (TV_MODE && dir === 'up' && !$('.modal-ov') && cur?.closest?.('.page-browse .row')) {
-    const first = $$('.page-browse .row').find(r => $('.card:not(.skel)', r));
-    const play = $('.page-browse .hero .btn.play');
-    if (play && cur.closest('.row') === first) return focusEl(play);
+  // TV: Up/Down move a whole row at a time (back to where you were in that row);
+  // Up from the first row goes to the banner's Play button
+  if (TV_MODE && (dir === 'up' || dir === 'down') && !$('.modal-ov') && cur?.closest?.('.page-browse .row .card')) {
+    const rows = $$('.page-browse .row').filter(r => $('.card:not(.skel)', r));
+    const i = rows.indexOf(cur.closest('.row'));
+    const to = rows[i + (dir === 'up' ? -1 : 1)];
+    if (!to) {
+      const play = $('.page-browse .hero .btn.play') || $('.page-browse .gbtn');
+      return dir === 'up' && play ? focusEl(play) : undefined;
+    }
+    const tr = $('.track', to), cards = $$('.card:not(.skel)', to);
+    const pick = (to._last?.isConnected && to._last) || cards.find(c => c.offsetLeft + 4 >= tr.scrollLeft) || cards[0];
+    return focusEl(pick);
   }
   if (!cur || cur === document.body || !list.includes(cur)) {
     const first = $('.modal-ov .btn.play') || (!$('.modal-ov') && $('.hero .btn.play')) || list.find(e => e.matches('.card,.tile,.btn-main,input')) || list[0];
