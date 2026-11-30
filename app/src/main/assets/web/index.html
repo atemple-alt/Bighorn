@@ -214,6 +214,17 @@ body.tvmode .ssh{font-size:34px} body.tvmode .sface{width:84px;height:84px}
 @keyframes i-b{from{opacity:0;transform:translate3d(0,18%,0) scale(.6)}to{opacity:1;transform:none}}
 @keyframes i-glow{0%{opacity:0}40%{opacity:1}100%{opacity:.85}}
 /* collections */
+.colhead{display:flex;align-items:center;gap:28px;flex-wrap:wrap;margin-bottom:22px}.colhead h1{margin:0}
+.colhead .cnt{font-size:.5em;color:var(--muted);font-weight:400}
+.colhead .chip{text-decoration:none;color:inherit}
+.ccount{position:absolute;top:8px;right:8px;background:rgba(0,0,0,.7);color:#fff;font-size:12px;font-weight:600;padding:3px 8px;border-radius:20px}
+body.tvmode .ccount{font-size:17px;padding:4px 10px}
+.card.seeall{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;background:linear-gradient(135deg,#2a2f55,#14172a);border:1px solid rgba(255,255,255,.18);color:#fff;cursor:pointer}
+.card.seeall span{font-size:clamp(13px,1.1vw,20px);color:#cfd3ff;padding:0 10px}
+.card.seeall b{display:flex;align-items:center;gap:4px;font-size:clamp(15px,1.3vw,24px)}.card.seeall svg{width:1.1em;height:1.1em}
+.card.seeall:hover,.card.seeall:focus{background:linear-gradient(135deg,#4a52a0,#232a55);outline:0;box-shadow:0 0 0 3px #fff}
+body.tvmode .row.act:not(.top10) .card.seeall:focus{flex-basis:calc(var(--ah)*2/3)}
+body.tvmode .card.seeall span{font-size:22px} body.tvmode .card.seeall b{font-size:28px}
 .simc{position:relative}
 .simw{position:absolute;top:8px;right:8px;width:26px;height:26px;border-radius:50%;background:rgba(0,0,0,.65);display:grid;place-items:center;font-size:15px;color:#46d369}
 .sec-h .sub2{margin:0}
@@ -456,7 +467,7 @@ body.auth-on .auth-box{background:rgba(0,0,0,.72);backdrop-filter:blur(6px)}
 <div id="app"></div>
 <script>
 'use strict';
-const CLIENT = 'Bighorn', VERSION = '2.5.2';
+const CLIENT = 'Bighorn', VERSION = '2.6.0';
 const UPDATE_REPO = 'atemple-alt/Bighorn';
 const IN_APP = /BighornApp/.test(navigator.userAgent);
 // A TV (remote control only). Inside the Android app, Android says so directly; elsewhere, guess from
@@ -559,7 +570,7 @@ const API = {
   episodes: (id, q = {}) => call(`/Shows/${id}/Episodes`, { query: { userId: S.userId, fields: 'Overview', ...q } }).then(r => r.Items || []),
   markPlayed: (id, on) => call(`/UserPlayedItems/${id}`, { method: on ? 'POST' : 'DELETE', query: { userId: S.userId } }),
   resetProgress: id => call(`/UserItems/${id}/UserData`, { method: 'POST', query: { userId: S.userId }, body: { PlaybackPositionTicks: 0 } }),
-  collections: (limit = 60) => API.items({ includeItemTypes: 'BoxSet', sortBy: 'SortName', limit }),
+  collections: (limit = 60, sort = 'SortName') => API.items({ includeItemTypes: 'BoxSet', sortBy: sort, sortOrder: sort === 'SortName' ? 'Ascending' : 'Descending', limit }),
   // films in a collection, oldest first
   collectionItems: id => API.items({ parentId: id, sortBy: 'PremiereDate,ProductionYear,SortName', sortOrder: 'Ascending', limit: 200 }),
   segments: id => call(`/MediaSegments/${id}`).then(r => r.Items || []),
@@ -862,7 +873,7 @@ function renderShell() {
   setAuthMode(false);
   const url = avatarUrl(S.user);
   app.innerHTML = `<header class="hdr"><a class="logo" href="#/home">Bighorn</a>
-    <nav class="nav"><a href="#/home" data-r="home">Home</a><a href="#/tv" data-r="tv">TV Shows</a><a href="#/movies" data-r="movies">Movies</a><a href="#/list" data-r="list">My List</a></nav>
+    <nav class="nav"><a href="#/home" data-r="home">Home</a><a href="#/tv" data-r="tv">TV Shows</a><a href="#/movies" data-r="movies">Movies</a><a href="#/collections" data-r="collections">Collections</a><a href="#/list" data-r="list">My List</a></nav>
     <div class="hsp"></div>
     <div class="search"><button aria-label="Search">${ICON.search}</button><input placeholder="Titles or actors"></div>
     <div class="prof"><div class="avatar" tabindex="0" role="button" aria-label="Profile menu" style="${url ? `background-image:url('${url}')` : `background:hsl(${hue(S.user.Name)} 55% 42%)`}">${url ? '' : esc(S.user.Name[0].toUpperCase())}</div>
@@ -897,7 +908,7 @@ async function route() {
   if (!$('#page')) renderShell();
   const [name, qs] = (location.hash.replace(/^#\/?/, '') || 'home').split('?');
   const params = new URLSearchParams(qs || '');
-  const navName = name === 'collections' ? 'movies' : name === 'browse' ? ({ Movie: 'movies', Series: 'tv' }[params.get('type')] || 'home') : name;
+  const navName = name === 'browse' ? ({ Movie: 'movies', Series: 'tv' }[params.get('type')] || 'home') : name;
   $$('.nav a').forEach(a => a.classList.toggle('on', a.dataset.r === navName));
   hidePreview();
   if ($('.modal-ov')) { $$('.modal-ov').forEach(e => e.remove()); listsChanged = false; if (!$('.player')) document.body.classList.remove('noscroll'); }
@@ -909,7 +920,7 @@ async function route() {
   try {
     if (name === 'tv') await renderBrowse(page, 'Series', my);
     else if (name === 'movies') await renderBrowse(page, 'Movie', my);
-    else if (name === 'collections') await renderGrid(page, 'Collections', API.collections(500), 'No collections yet. In Jellyfin you can turn on automatic collections for a movie library, or make your own.');
+    else if (name === 'collections') await renderCollections(page, params, my);
     else if (name === 'list') await renderGrid(page, 'My List', API.items({ filters: 'IsFavorite', includeItemTypes: 'Movie,Series', sortBy: 'SortName', limit: 200 }), "Add shows and movies with the + button and they'll show up here.");
     else if (name === 'search') {
       const q = params.get('q') || ''; const inp = $('.search input');
@@ -1119,7 +1130,7 @@ async function renderBrowse(page, type, my) {
   for (const v of views.filter(v => P.on('latest:' + v.Id))) addRow(rows, views.length > 1 || !type ? `New in ${v.Name}` : 'Recently Added', API.latest(v.Id), { href: `#/browse?type=${v.CollectionType === 'movies' ? 'Movie' : 'Series'}&sort=1` });
   if (P.on('because')) { const bh = h('<div></div>'); rows.append(bh); becauseRows(bh, type, my); }
   if (P.on('top10')) addRow(rows, `Top 10 ${type === 'Series' ? 'Shows' : 'Movies'} by Rating`, API.items({ includeItemTypes: type || 'Movie', sortBy: 'CommunityRating', sortOrder: 'Descending', limit: 10 }), { top10: true });
-  if (type !== 'Series' && P.on('collections')) addRow(rows, 'Collections', API.collections(30), { href: '#/collections' });
+  if (type !== 'Series' && P.on('collections')) addRow(rows, 'Collections', API.collections(30), { href: '#/collections', seeAll: ['#/collections', 'All Collections'] });
   if (!type && P.on('mylist')) addRow(rows, 'My List', API.items({ filters: 'IsFavorite', includeItemTypes: 'Movie,Series', sortBy: 'DateCreated', sortOrder: 'Descending', limit: 30 }));
   if (!P.genreCount) return;
   const genreHost = h('<div></div>'); rows.append(genreHost);
@@ -1230,7 +1241,8 @@ addEventListener('focusin', e => {
   // rows above the active one fade out so nothing peeks under the menu
   let above = !!row;
   $$('.page-browse .row').forEach(r => { if (r === row) above = false; r.classList.toggle('above', above); });
-  if (!c || !c._it) return;
+  if (c && !c._it) { const ri = $('.rinfo', row); if (ri) ri.innerHTML = ''; return; }
+  if (!c) return;
   row._last = c;
   row.classList.add('act');
   let info = $('.rinfo', row);
@@ -1253,6 +1265,12 @@ function addRow(host, title, promise, opts = {}) {
     if (items.length < (opts.min || 1)) return row.remove();
     track.innerHTML = '';
     items.forEach((it, i) => track.append(opts.top10 ? top10Card(it, i) : card(it)));
+    if (opts.seeAll) {
+      const [href, label] = opts.seeAll;
+      const sa = h(`<div class="card seeall" tabindex="0" role="link"><span>${esc(label)}</span><b>See All ${ICON.right}</b></div>`);
+      sa.onclick = () => { location.hash = href; };
+      track.append(sa);
+    }
   }).catch(() => row.remove());
 }
 
@@ -1352,6 +1370,24 @@ async function toggleFav(it, btn) {
 }
 
 /* ---------- grid pages ---------- */
+// Disney+-style page of every collection, A–Z or newest first
+async function renderCollections(page, params, my) {
+  document.title = 'Collections · Bighorn';
+  const sort = params.get('sort') === 'new' ? 'new' : 'az';
+  page.innerHTML = `<div class="gridpage colls"><div class="colhead"><h1>Collections</h1><div class="gcount">
+      <a class="chip" href="#/collections" aria-pressed="${sort === 'az'}">A–Z</a><a class="chip" href="#/collections?sort=new" aria-pressed="${sort === 'new'}">Recently added</a></div></div>
+    <div class="grid">${'<div class="card skel"></div>'.repeat(12)}</div></div>`;
+  const items = await API.collections(1000, sort === 'new' ? 'DateCreated' : 'SortName').catch(() => []);
+  if (my !== routeToken) return;
+  const grid = $('.grid', page); grid.innerHTML = '';
+  if (!items.length) return grid.replaceWith(h(`<p class="empty">No collections yet. In Jellyfin you can turn on automatic collections for a movie library, or make your own.</p>`));
+  $('h1', page).insertAdjacentHTML('beforeend', ` <small class="cnt">${items.length}</small>`);
+  items.forEach(it => {
+    const c = card(it);
+    if (it.ChildCount) c.append(h(`<span class="ccount">${it.ChildCount} ${it.ChildCount === 1 ? 'title' : 'titles'}</span>`));
+    grid.append(c);
+  });
+}
 async function renderGrid(page, title, promise, emptyMsg) {
   document.title = title + ' · Bighorn';
   page.innerHTML = `<div class="gridpage"><h1>${esc(title)}</h1><div class="grid">${'<div class="card skel"></div>'.repeat(12)}</div></div>`;

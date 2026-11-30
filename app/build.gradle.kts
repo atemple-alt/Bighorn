@@ -11,8 +11,8 @@ android {
         minSdk = 24
         // 34 keeps the classic (non edge-to-edge) window, so the keyboard never covers the sign-in fields.
         targetSdk = 34
-        versionCode = 27
-        versionName = "2.5.2"
+        versionCode = 28
+        versionName = "2.6.0"
     }
 
     // One fixed signing key for every build, so each new version installs over the old one
