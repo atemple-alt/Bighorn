@@ -298,6 +298,16 @@ body.tvmode .hdr.solid{background:linear-gradient(180deg,rgba(0,0,0,.8) 10%,tran
 body.auth-on .scene::after{background:linear-gradient(180deg,rgba(0,0,0,.25),rgba(0,0,0,0) 50%,rgba(0,0,0,.25))}
 body.no-scene:not(.auth-on) .scene{opacity:0}
 body.auth-on .auth-box{background:rgba(0,0,0,.72);backdrop-filter:blur(6px)}
+.disc{margin:0 0 18px}
+.disc-h{display:flex;align-items:center;gap:10px;color:#bbb;font-size:14px;margin-bottom:10px}
+.disc-h .spin{width:16px;height:16px;border:2px solid rgba(255,255,255,.25);border-top-color:#fff;border-radius:50%;animation:dspin .8s linear infinite}
+@keyframes dspin{to{transform:rotate(360deg)}}
+.disc-list{display:flex;flex-direction:column;gap:8px}
+.disc-sv{display:flex;align-items:center;gap:14px;width:100%;text-align:left;background:rgba(255,255,255,.08);border:2px solid transparent;color:#fff;border-radius:8px;padding:12px 14px;cursor:pointer;font:inherit}
+.disc-sv svg{width:28px;height:28px;flex:none;color:#8ea2ff}
+.disc-sv b{display:block;font-size:16px}.disc-sv small{display:block;color:#aaa;font-size:13px;margin-top:2px}
+.disc-sv:hover,.disc-sv:focus{background:rgba(255,255,255,.16);border-color:#fff;outline:0}
+body.tvmode .disc-h{font-size:20px} body.tvmode .disc-sv b{font-size:24px} body.tvmode .disc-sv small{font-size:18px} body.tvmode .disc-sv svg{width:38px;height:38px}
 .auth-box{max-width:450px;margin:8vh auto 0;background:rgba(0,0,0,.75);border-radius:6px;padding:52px 60px 60px}
 .auth-box h1{font-size:32px;margin:0 0 26px}
 .auth-box input{width:100%;background:#333;border:0;border-radius:4px;color:#fff;padding:16px 18px;font-size:16px;margin-bottom:14px;outline:0}
@@ -467,7 +477,7 @@ body.auth-on .auth-box{background:rgba(0,0,0,.72);backdrop-filter:blur(6px)}
 <div id="app"></div>
 <script>
 'use strict';
-const CLIENT = 'Bighorn', VERSION = '2.6.0';
+const CLIENT = 'Bighorn', VERSION = '2.7.0';
 const UPDATE_REPO = 'atemple-alt/Bighorn';
 const IN_APP = /BighornApp/.test(navigator.userAgent);
 // A TV (remote control only). Inside the Android app, Android says so directly; elsewhere, guess from
@@ -723,20 +733,87 @@ async function probe(base) {
   finally { clearTimeout(t); }
 }
 
-function renderConnect(msg = '') {
+// Find Jellyfin servers on the home network so nobody has to type an address.
+// Android: Jellyfin's own UDP discovery. Everywhere in the app: also try port 8096 on every
+// address in this device's subnet (Samsung TVs can't send UDP from a web app).
+async function discoverServers(onFound) {
+  const seen = new Set(), ids = new Set();
+  let found = 0;
+  const add = async (base, quick) => {
+    base = base.replace(/\/+$/, '');
+    if (seen.has(base)) return; seen.add(base);
+    try {
+      const info = quick || await probe(base);
+      if (info.Id) { if (ids.has(info.Id)) return; ids.add(info.Id); }
+      found++;
+      onFound({ base, name: info.ServerName || info.Name || 'Jellyfin', version: info.Version || '' });
+    } catch {}
+  };
+  // 1) UDP broadcast (Android app)
+  if (window.BighornNative?.discoverServers) {
+    try {
+      const list = JSON.parse(BighornNative.discoverServers() || '[]');
+      await Promise.all(list.map(j => j.Address && add(j.Address)));
+    } catch {}
+  }
+  // 2) sweep the local subnet on :8096
+  let ip = '';
+  try { ip = window.BighornNative?.localIp?.() || ''; } catch {}
+  if (!ip && IN_TIZEN) {
+    for (const prop of ['ETHERNET_NETWORK', 'WIFI_NETWORK']) {
+      try { ip = await new Promise((ok, no) => tizen.systeminfo.getPropertyValue(prop, v => ok(v.ipAddress || ''), no)); } catch {}
+      if (ip) break;
+    }
+  }
+  const prefixes = ip ? [ip.split('.').slice(0, 3).join('.')] : (IN_APP || IN_TIZEN) ? ['192.168.1', '192.168.0', '192.168.4', '10.0.0', '192.168.86', '192.168.68', '10.0.1'] : [];
+  for (const pre of prefixes) {
+    const hosts = Array.from({ length: 254 }, (_, i) => `${pre}.${i + 1}`);
+    let next = 0;
+    const worker = async () => {
+      while (next < hosts.length) {
+        const host = hosts[next++], ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 1500);
+        try {
+          const r = await fetch(`http://${host}:8096/System/Info/Public`, { signal: ctl.signal });
+          if (r.ok) { const j = await r.json(); if (j.Id) await add(`http://${host}:8096`, j); }
+        } catch {} finally { clearTimeout(t); }
+      }
+    };
+    await Promise.all(Array.from({ length: 48 }, worker));
+    if (found && !ip) break;
+  }
+}
+function showDiscovered(box, connect) {
+  if (!box || !(IN_APP || IN_TIZEN || location.protocol === 'file:' || location.protocol === 'http:')) return;
+  box.innerHTML = `<div class="disc-h"><span class="spin"></span>Looking for servers on your network…</div><div class="disc-list"></div>`;
+  const list = $('.disc-list', box);
+  let n = 0;
+  discoverServers(sv => {
+    if (!box.isConnected) return;
+    const b = h(`<button type="button" class="disc-sv"><svg viewBox="0 0 24 24"><path d="M4 5h16v5H4zM4 14h16v5H4z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="7.5" cy="7.5" r="1" fill="currentColor"/><circle cx="7.5" cy="16.5" r="1" fill="currentColor"/></svg>
+      <span><b>${esc(sv.name)}</b><small>${esc(sv.base.replace(/^https?:\/\//, ''))}${sv.version ? ' · Jellyfin ' + esc(sv.version) : ''}</small></span></button>`);
+    b.onclick = () => connect(sv.base);
+    list.append(b);
+    if (!n++ && (TV_MODE || !$('input[name=server]', box.closest('form'))?.value)) b.focus();
+  }).finally(() => {
+    if (!box.isConnected) return;
+    $('.disc-h', box).innerHTML = n ? `Found on your network — choose one, or type an address below` : `No servers found automatically. Type your server's address below.`;
+  });
+}
+
+function renderConnect(msg = '', noScan = false) {
   setAuthMode(true);
   document.title = 'Bighorn';
   app.innerHTML = `<div class="auth"><span class="logo">Bighorn</span>
     <form class="auth-box"><h1>Connect to Jellyfin</h1><div class="err">${msg}</div>
+      <div class="disc"></div>
       <input name="server" placeholder="Server address, e.g. 192.168.1.50:8096" autocomplete="url" value="${esc(S.server && !S.demo ? S.server : '')}" required>
       <button class="btn-main">Connect</button>
       <p class="hint">Use the same address you open Jellyfin with in your browser. Requires Jellyfin 10.9 or newer.<br><a class="demo">Explore the demo instead →</a></p>
     </form></div>`;
   const f = $('form', app);
-  f.onsubmit = async e => {
-    e.preventDefault();
-    const btn = $('button', f); btn.disabled = true; btn.textContent = 'Connecting…';
-    const raw = f.server.value, tried = [];
+  const connect = async raw => {
+    const btn = $('.btn-main', f); btn.disabled = true; btn.textContent = 'Connecting…';
+    const tried = [];
     for (const base of serverCandidates(raw)) {
       try {
         const info = await probe(base);
@@ -758,9 +835,11 @@ function renderConnect(msg = '') {
       why = `Check: <a href="${esc(base)}/System/Info/Public" target="_blank" rel="noopener">open this link</a> in a new tab.
         If you see text containing <code>ServerName</code>, the server is fine and the browser blocked the request — look for an “allow access to devices on your local network” prompt and allow it, then retry.
         If the link doesn't load, the address or port is wrong (Jellyfin's default is <code>:8096</code>), or this device isn't on the same network. <code>localhost</code> only works on the machine running Jellyfin.`;
-    renderConnect(`<p><b>Couldn't connect.</b> ${why}</p><ul style="margin:8px 0 0;padding-left:18px;color:#bbb">${tried.join('')}</ul>`);
+    renderConnect(`<p><b>Couldn't connect.</b> ${why}</p><ul style="margin:8px 0 0;padding-left:18px;color:#bbb">${tried.join('')}</ul>`, true);
     $('input[name=server]', app).value = raw;
   };
+  f.onsubmit = e => { e.preventDefault(); connect(f.server.value); };
+  if (!noScan) showDiscovered($('.disc', f), connect);
   $('.demo', f).onclick = () => { S = { demo: true, server: 'demo', serverName: 'Demo Library' }; saveSession(); renderProfiles(); };
 }
 

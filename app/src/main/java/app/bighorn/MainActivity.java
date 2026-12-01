@@ -44,7 +44,16 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
 import java.net.HttpURLConnection;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.InterfaceAddress;
+import java.net.NetworkInterface;
+import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.net.URL;
 import java.util.LinkedHashSet;
 import java.util.Locale;
@@ -97,7 +106,7 @@ public class MainActivity extends Activity {
         s.setLoadWithOverviewMode(true);
         s.setUseWideViewPort(true);
         // The page checks for "BighornApp" to know it is running inside the app.
-        s.setUserAgentString(s.getUserAgentString() + " BighornApp/2.6.0");
+        s.setUserAgentString(s.getUserAgentString() + " BighornApp/2.7.0");
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -207,6 +216,54 @@ public class MainActivity extends Activity {
         }
 
         /** Downloads the APK at url and hands it to Android's installer. Progress goes back to the page. */
+        /** This device's IPv4 address on the local network, or "" if none. */
+        @JavascriptInterface
+        public String localIp() {
+            try {
+                for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                    if (!ni.isUp() || ni.isLoopback() || ni.isVirtual()) continue;
+                    for (InetAddress a : Collections.list(ni.getInetAddresses()))
+                        if (a instanceof Inet4Address && a.isSiteLocalAddress()) return a.getHostAddress();
+                }
+            } catch (Exception ignored) {}
+            return "";
+        }
+
+        /** Jellyfin's own discovery: broadcast "who is JellyfinServer?" on UDP 7359 and collect the replies. */
+        @JavascriptInterface
+        public String discoverServers() {
+            JSONArray out = new JSONArray();
+            Set<String> seen = new LinkedHashSet<>();
+            try (DatagramSocket sock = new DatagramSocket()) {
+                sock.setBroadcast(true);
+                sock.setSoTimeout(400);
+                byte[] msg = "who is JellyfinServer?".getBytes(StandardCharsets.UTF_8);
+                Set<InetAddress> targets = new LinkedHashSet<>();
+                targets.add(InetAddress.getByName("255.255.255.255"));
+                for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                    if (!ni.isUp() || ni.isLoopback()) continue;
+                    for (InterfaceAddress ia : ni.getInterfaceAddresses())
+                        if (ia.getBroadcast() != null) targets.add(ia.getBroadcast());
+                }
+                long end = System.currentTimeMillis() + 2200;
+                int round = 0;
+                while (System.currentTimeMillis() < end) {
+                    if (round++ < 3) for (InetAddress t : targets) {
+                        try { sock.send(new DatagramPacket(msg, msg.length, t, 7359)); } catch (Exception ignored) {}
+                    }
+                    byte[] buf = new byte[4096];
+                    DatagramPacket pk = new DatagramPacket(buf, buf.length);
+                    try { sock.receive(pk); } catch (SocketTimeoutException e) { continue; }
+                    try {
+                        JSONObject j = new JSONObject(new String(pk.getData(), 0, pk.getLength(), StandardCharsets.UTF_8));
+                        String key = j.optString("Id", j.optString("Address"));
+                        if (seen.add(key)) out.put(j);
+                    } catch (Exception ignored) {}
+                }
+            } catch (Exception ignored) {}
+            return out.toString();
+        }
+
         @JavascriptInterface
         public void installUpdate(final String url) {
             new Thread(() -> downloadAndInstall(url)).start();
